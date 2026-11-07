@@ -19,6 +19,11 @@ CHANGES
 * ``OptimizingTestSuite.add_test`` now requires any test suites provided to
   subclass ``unittest.TestSuite`` (stephenfin)
 
+IMPROVEMENTS
+~~~~~~~~~~~~
+
+* Add type annotations (stephenfin)
+
 2.1.2
 -----
 
