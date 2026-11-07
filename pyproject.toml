@@ -20,6 +20,7 @@ classifiers = [
     "Programming Language :: Python :: Implementation :: PyPy",
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
 ]
 authors = [{name = "Robert Collins", email = "robertc@robertcollins.net"}]
 license = "Apache-2.0 OR BSD-3-Clause"
@@ -82,9 +83,7 @@ packages = ["testresources"]
 python_version = "3.11"
 show_column_numbers = true
 show_error_context = true
-# TODO(stephenfin) Enable this
-strict = false
-check_untyped_defs = true
+strict = true
 exclude = 'doc'
 
 [tool.ruff]

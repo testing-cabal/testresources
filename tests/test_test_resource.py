@@ -552,6 +552,25 @@ class TestGenericResource(testtools.TestCase):
 
 
 class TestFixtureResource(testtools.TestCase):
+    def test_clean_uses_supplied_resource(self):
+        fixture = LoggingFixture()
+        other_fixture = LoggingFixture()
+        other_fixture.setUp()
+        manager = testresources.FixtureResource(fixture)
+
+        manager.clean(other_fixture)
+
+        self.assertEqual(["setUp", "cleanUp"], other_fixture.calls)
+        self.assertEqual([], fixture.calls)
+
+    def test_clean_rejects_non_callable_cleanup(self):
+        class InvalidResource:
+            cleanUp = None
+
+        manager = testresources.FixtureResource(LoggingFixture())
+
+        self.assertRaises(TypeError, manager.clean, InvalidResource())
+
     def test_uses_setUp_cleanUp(self):
         fixture = LoggingFixture()
         mgr = testresources.FixtureResource(fixture)

@@ -64,6 +64,18 @@ class MakeCounter(testresources.TestResource):
 
 
 class TestOptimisingTestSuite(testtools.TestCase):
+    def test_resource_node_rejects_markers(self):
+        self.assertRaises(TypeError, testresources._resource_node, frozenset(["prime"]))
+
+    def test_ordered_set_preserves_order_after_updates(self):
+        ordered = testresources._OrderedSet([3, 1, 3, 2])
+        ordered.discard(1)
+        ordered.update([2, 1, 4])
+
+        self.assertEqual([3, 2, 1, 4], list(ordered))
+        self.assertEqual([4, 1, 2, 3], list(reversed(ordered)))
+        self.assertEqual([3, 1, 4], list(ordered - {2}))
+
     def makeTestCase(self, test_running_hook=None):
         """Make a normal TestCase."""
 
