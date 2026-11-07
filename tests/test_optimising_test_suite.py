@@ -203,6 +203,35 @@ class TestOptimisingTestSuite(testtools.TestCase):
         self.assertEqual(result.testsRun, 1)
         self.assertEqual(result.wasSuccessful(), True)
 
+    def testDebugRunReusesResources(self):
+        resource = MakeCounter()
+        calls = []
+        for _ in range(2):
+            self.optimising_suite.addTest(
+                self.makeResourcedTestCase(
+                    resource, lambda test: calls.append(test._default)
+                )
+            )
+        result = unittest.TestResult()
+
+        self.assertIs(result, self.optimising_suite.run(result, debug=True))
+
+        self.assertEqual(["boo 1", "boo 1"], calls)
+        self.assertEqual(0, result.testsRun)
+        self.assertEqual(1, resource.makes)
+        self.assertEqual(1, resource.cleans)
+        self.assertEqual(0, resource._uses)
+
+    def testDebugRunPropagatesExceptions(self):
+        def fail(test):
+            raise RuntimeError("test failure")
+
+        self.optimising_suite.addTest(self.makeTestCase(fail))
+        result = unittest.TestResult()
+
+        self.assertRaises(RuntimeError, self.optimising_suite.run, result, debug=True)
+        self.assertEqual([], result.errors)
+
     def testSortTestsCalled(self):
         # OptimisingTestSuite.run() calls sortTests on the suite.
         class MockOptimisingTestSuite(testresources.OptimisingTestSuite):

@@ -22,6 +22,7 @@ import inspect
 import unittest
 import unittest.util
 from collections.abc import MutableSet
+from typing import Any
 
 # same format as sys.version_info: "A tuple containing the five components of
 # the version number: major, minor, micro, releaselevel, and serial. All
@@ -122,19 +123,19 @@ def _kruskals_graph_MST(graph):
         forest.
     """
     # forest contains all the nodes -> graph that node is in.
-    forest = {}
+    forest: dict[Any, dict[Any, dict[Any, float]]] = {}
     # graphs is the count of graphs we have yet to combine.
     for node in graph:
         forest[node] = {node: {}}
     graphs = len(forest)
     # collect edges: every edge is present twice (due to the graph
     # representation), so normalise.
-    edges = set()
+    unique_edges = set()
     for from_node, to_nodes in graph.items():
         for to_node, value in to_nodes.items():
             edge = (value, *tuple(sorted([from_node, to_node])))
-            edges.add(edge)
-    edges = list(edges)
+            unique_edges.add(edge)
+    edges = list(unique_edges)
     heapq.heapify(edges)
     while edges and graphs > 1:
         # more edges to go and we haven't gotten a spanning tree yet.
@@ -168,8 +169,10 @@ def _resource_graph(resource_sets):
     Each resource_set in the iterable is treated as a node, and each resource
     in that resource_set is used as an edge to other nodes.
     """
-    nodes = {}
-    edges = {}
+    nodes: dict[
+        frozenset[TestResourceManager], set[frozenset[TestResourceManager]]
+    ] = {}
+    edges: dict[TestResourceManager, list[frozenset[TestResourceManager]]] = {}
     for resource_set in resource_sets:
         # put node in nodes
         node = frozenset(resource_set)
@@ -192,8 +195,10 @@ def split_by_resources(tests):
     using that combination of resources.  The dictionary always
     contains an entry for "no resources".
     """
-    no_resources = frozenset()
-    resource_set_tests = {no_resources: []}
+    no_resources: frozenset[TestResourceManager] = frozenset()
+    resource_set_tests: dict[
+        frozenset[TestResourceManager], list[unittest.TestCase | unittest.TestSuite]
+    ] = {no_resources: []}
     for test in tests:
         resources = getattr(test, "resources", ())
         all_resources = list(resource.neededResources() for _, resource in resources)
@@ -239,7 +244,8 @@ class _OrderedSet(MutableSet):
     """
 
     def __init__(self, iterable=None):
-        self.end = end = []
+        self.end: list[Any] = []
+        end = self.end
         end += [None, end, end]  # sentinel node for doubly linked list
         self.map = {}  # key --> [key, prev, next]
         if iterable is not None:
@@ -284,7 +290,7 @@ class _OrderedSet(MutableSet):
 class OptimisingTestSuite(unittest.TestSuite):
     """A resource creation optimising TestSuite."""
 
-    known_suite_classes = None
+    known_suite_classes: tuple[type[unittest.TestSuite], ...] = ()
 
     def adsorbSuite(self, test_case_or_suite):
         """Deprecated. Use addTest instead."""
@@ -391,7 +397,7 @@ class OptimisingTestSuite(unittest.TestSuite):
         # can be reset or reused. Having partitioned we can use connected graph
         # logic on each partition.
         resource_set_graph = _resource_graph(resource_set_tests)
-        no_resources = frozenset()
+        no_resources: frozenset[TestResourceManager] = frozenset()
         # A list of resource_set_tests, all fully internally connected.
         partitions = _strongly_connected_components(resource_set_graph, no_resources)
         result = []
@@ -417,8 +423,8 @@ class OptimisingTestSuite(unittest.TestSuite):
             between each resource combination. Note that links from N to N are
             not included.
         """
-        no_resources = frozenset()
-        graph = {}
+        no_resources: frozenset[TestResourceManager] = frozenset()
+        graph: dict[frozenset[Any], dict[frozenset[Any], float]] = {}
         root = set(["root"])
         # bottom = set(['bottom'])
         for from_set in resource_sets:
@@ -500,6 +506,7 @@ class OptimisingTestSuite(unittest.TestSuite):
                 # none of the outgoing links have an incoming, so follow an
                 # arbitrary one (the last examined outgoing)
                 # print node, '->', outgoing
+                assert outgoing is not None
                 del mst[node][outgoing]
                 node = outgoing
                 cycle.append(node)
@@ -882,7 +889,7 @@ class ResourcedTestCase(unittest.TestCase):
         attribute that the resource should be stored on.
     """
 
-    resources = []
+    resources: list[tuple[str, TestResourceManager]] = []
 
     def setUp(self):
         super().setUp()

@@ -43,6 +43,12 @@ test = [
     "testtools",
 ]
 
+[dependency-groups]
+types = [
+    "mypy>=2.0.0",
+    "fixtures",
+]
+
 [tool.hatch.version]
 source = "vcs"
 
@@ -71,6 +77,15 @@ include = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["testresources"]
+
+[tool.mypy]
+python_version = "3.11"
+show_column_numbers = true
+show_error_context = true
+# TODO(stephenfin) Enable this
+strict = false
+check_untyped_defs = true
+exclude = 'doc'
 
 [tool.ruff]
 exclude = ["testresources/_version.py"]
