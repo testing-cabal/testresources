@@ -16,7 +16,7 @@
 
 from unittest import TestResult
 
-from testresources import TestResourceManager
+from testresources import _AnyResourceManager
 
 
 class ResultWithoutResourceExtensions:
@@ -28,22 +28,22 @@ class ResultWithResourceExtensions(TestResult):
 
     def __init__(self) -> None:
         TestResult.__init__(self)
-        self._calls: list[tuple[str, str, TestResourceManager]] = []
+        self._calls: list[tuple[str, str, _AnyResourceManager]] = []
 
-    def startCleanResource(self, resource: TestResourceManager) -> None:
+    def startCleanResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("clean", "start", resource))
 
-    def stopCleanResource(self, resource: TestResourceManager) -> None:
+    def stopCleanResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("clean", "stop", resource))
 
-    def startMakeResource(self, resource: TestResourceManager) -> None:
+    def startMakeResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("make", "start", resource))
 
-    def stopMakeResource(self, resource: TestResourceManager) -> None:
+    def stopMakeResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("make", "stop", resource))
 
-    def startResetResource(self, resource: TestResourceManager) -> None:
+    def startResetResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("reset", "start", resource))
 
-    def stopResetResource(self, resource: TestResourceManager) -> None:
+    def stopResetResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("reset", "stop", resource))

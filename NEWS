@@ -22,7 +22,9 @@ CHANGES
 IMPROVEMENTS
 ~~~~~~~~~~~~
 
-* Add type annotations (stephenfin)
+* Add type annotations. ``TestResourceManager`` is now a generic, allowing
+  users to indicate the type of resources their tests are operating on.
+  (stephenfin)
 
 2.1.2
 -----
