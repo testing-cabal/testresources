@@ -20,6 +20,7 @@
 import heapq
 import inspect
 import unittest
+import unittest.util
 from collections.abc import MutableSet
 
 # same format as sys.version_info: "A tuple containing the five components of
@@ -726,13 +727,7 @@ class TestResourceManager:
         You are supposed to override this to provide actual details about the
         specific test resource being managed.
         """
-        try:
-            strclass = unittest.util.strclass
-        except AttributeError:
-            # In Python 2.6 this is a private API, but since it's very unlikely
-            # that it will ever be removed from 2.6, let's fall back to it.
-            strclass = unittest._strclass
-        return strclass(self.__class__)
+        return unittest.util.strclass(self.__class__)
 
     def _reset(self, resource, dependency_resources):
         """Override this to reset resources other than via clean+make.
