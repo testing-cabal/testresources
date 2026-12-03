@@ -65,6 +65,77 @@ tests to minimise the number of times the resource is set up and torn down:
     def load_tests(loader, tests, pattern):
         return testresources.OptimisingTestSuite(tests)
 
+Using type annotations
+----------------------
+
+If you use a type checker, specify the type of object your resource manager
+creates when subclassing ``TestResourceManager``. For the temporary directory
+example above, the resource is a path string, so use
+``TestResourceManager[str]``:
+
+.. code-block:: python
+
+    class TemporaryDirectoryResource(testresources.TestResourceManager[str]):
+        def make(self, dependency_resources: dict[str, object]) -> str:
+            return tempfile.mkdtemp()
+
+        def clean(self, resource: str) -> None:
+            shutil.rmtree(resource)
+
+        def isDirty(self) -> bool:
+            return True
+
+Also declare the resource attribute on your test class. Testresources assigns
+it during setup, but type checkers cannot infer its type from the ``resources``
+list:
+
+.. code-block:: python
+
+    class TestMyCode(testresources.ResourcedTestCase):
+        workdir: str
+        resources = [("workdir", TemporaryDirectoryResource())]
+
+        def test_create_file(self) -> None:
+            path = os.path.join(self.workdir, "output.txt")
+            with open(path, "w") as f:
+                f.write("hello")
+            self.assertTrue(os.path.exists(path))
+
+Your type checker now knows that ``self.workdir`` is a string and can check how
+you use it. Make sure the attribute name and type match the resource you
+listed; type checkers cannot check that association for you.
+
+If you manage a resource directly, ``getResource()`` returns the type you
+specified, and the type checker will flag passing the wrong kind of object to
+``finishedWith()``:
+
+.. code-block:: python
+
+    manager = TemporaryDirectoryResource()
+    path = manager.getResource()  # inferred as str
+    try:
+        print(path.upper())
+    finally:
+        manager.finishedWith(path)
+
+When wrapping existing helpers, you usually do not need to specify a type
+parameter: ``GenericResource`` uses the factory's annotated return type, and
+``FixtureResource`` uses the type of fixture you pass in. For example, wrapping
+a ``fixtures.TempDir`` lets you access ``.path`` on the fixture returned by
+``getResource()``.
+
+If your manager has dependencies, annotate ``dependency_resources`` as
+``dict[str, object]`` in ``make()`` and ``_reset()``. Since dependencies can
+provide different kinds of objects, check each value's type before using it.
+For example, a manager depending on the temporary directory resource can use:
+
+.. code-block:: python
+
+    workdir = dependency_resources["workdir"]
+    if not isinstance(workdir, str):
+        raise TypeError("Expected a directory path")
+    path = os.path.join(workdir, "output.txt")
+
 How it works
 ------------
 

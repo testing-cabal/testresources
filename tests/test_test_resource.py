@@ -92,6 +92,31 @@ class MockResettableResource(MockResource):
 
 
 class TestTestResource(testtools.TestCase):
+    def testNoneResourceCanBeDirtiedResetAndReleased(self):
+        class NoneResource(testresources.TestResourceManager[None]):
+            def __init__(self):
+                super().__init__()
+                self.makes = 0
+                self.cleans = 0
+
+            def make(self, dependency_resources):
+                self.makes += 1
+                return None
+
+            def clean(self, resource):
+                self.cleans += 1
+
+        manager = NoneResource()
+        self.assertIsNone(manager.getResource())
+        self.assertFalse(manager.isDirty())
+        manager.dirtied(None)
+        self.assertTrue(manager.isDirty())
+        self.assertIsNone(manager.reset(None))
+        self.assertEqual(2, manager.makes)
+        self.assertEqual(1, manager.cleans)
+        manager.finishedWith(None)
+        self.assertEqual(2, manager.cleans)
+
     def testUnimplementedGetResource(self):
         # By default, TestResource raises NotImplementedError on getResource
         # because make is not defined initially.
