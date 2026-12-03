@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling", "hatch-vcs"]
+requires = ["hatchling>=1.26.0", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
@@ -9,12 +9,9 @@ readme = "README.rst"
 classifiers = [
     "Development Status :: 6 - Mature",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: BSD License",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -25,7 +22,7 @@ classifiers = [
     "Topic :: Software Development :: Testing",
 ]
 authors = [{name = "Robert Collins", email = "robertc@robertcollins.net"}]
-license = {text = "Apache-2.0 or BSD"}
+license = "Apache-2.0 OR BSD-3-Clause"
 license-files = [
     "COPYING",
     "Apache-2.0",
