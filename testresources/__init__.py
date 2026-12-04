@@ -17,11 +17,31 @@
 
 """TestResources: declarative management of external resources for tests."""
 
+from __future__ import annotations
+
 import heapq
 import inspect
 import unittest
 import unittest.util
-from collections.abc import MutableSet
+from collections.abc import Callable, Iterable, Iterator, MutableSet, Set
+from typing import TYPE_CHECKING, Any, Generic, TypeAlias, TypeVar
+
+if TYPE_CHECKING:
+    from fixtures import Fixture
+
+_T = TypeVar("_T")
+_ResourceT = TypeVar("_ResourceT")
+_FixtureT = TypeVar("_FixtureT", bound="Fixture")
+_Result = TypeVar("_Result", bound=unittest.TestResult)
+# Managers in dependency lists and scheduling graphs can manage unrelated types.
+# Any is confined to this existential boundary; individual managers remain typed.
+_AnyResourceManager: TypeAlias = "TestResourceManager[Any]"
+_Node = frozenset["_AnyResourceManager | str"]
+_Graph = dict[_Node, dict[_Node, float]]
+_Resources = Iterable[tuple[str, "_AnyResourceManager"]]
+_Test = unittest.TestCase | unittest.TestSuite
+_TestT = TypeVar("_TestT", bound=_Test)
+
 
 # same format as sys.version_info: "A tuple containing the five components of
 # the version number: major, minor, micro, releaselevel, and serial. All
@@ -87,7 +107,18 @@ except ModuleNotFoundError:
         __version__ = (0, 0, 0)
 
 
-def _digraph_to_graph(digraph, prime_node_mapping):
+def _resource_node(node: _Node) -> frozenset[_AnyResourceManager]:
+    resources = []
+    for resource in node:
+        if not isinstance(resource, TestResourceManager):
+            raise TypeError("Expected a resource manager")
+        resources.append(resource)
+    return frozenset(resources)
+
+
+def _digraph_to_graph(
+    digraph: _Graph, prime_node_mapping: dict[_Node, _Node]
+) -> _Graph:
     """Convert digraph to a graph.
 
     :param digraph: A directed graph in the form
@@ -99,7 +130,7 @@ def _digraph_to_graph(digraph, prime_node_mapping):
         original N-M value and from every N to N-prime with a cost of 0.
         No other edges are created.
     """
-    result = {}
+    result: _Graph = {}
     for from_node, from_prime_node in prime_node_mapping.items():
         result[from_node] = {from_prime_node: 0}
         result[from_prime_node] = {from_node: 0}
@@ -111,7 +142,7 @@ def _digraph_to_graph(digraph, prime_node_mapping):
     return result
 
 
-def _kruskals_graph_MST(graph):
+def _kruskals_graph_MST(graph: _Graph) -> _Graph:
     """Find the minimal spanning tree in graph using Kruskals algorithm.
 
     See http://en.wikipedia.org/wiki/Kruskal%27s_algorithm.
@@ -122,19 +153,20 @@ def _kruskals_graph_MST(graph):
         forest.
     """
     # forest contains all the nodes -> graph that node is in.
-    forest = {}
+    forest: dict[_Node, _Graph] = {}
     # graphs is the count of graphs we have yet to combine.
     for node in graph:
         forest[node] = {node: {}}
     graphs = len(forest)
     # collect edges: every edge is present twice (due to the graph
     # representation), so normalise.
-    edges = set()
+    unique_edges = set()
     for from_node, to_nodes in graph.items():
         for to_node, value in to_nodes.items():
-            edge = (value, *tuple(sorted([from_node, to_node])))
-            edges.add(edge)
-    edges = list(edges)
+            first, second = sorted([from_node, to_node])
+            edge = (value, first, second)
+            unique_edges.add(edge)
+    edges = list(unique_edges)
     heapq.heapify(edges)
     while edges and graphs > 1:
         # more edges to go and we haven't gotten a spanning tree yet.
@@ -162,14 +194,18 @@ def _kruskals_graph_MST(graph):
     return result
 
 
-def _resource_graph(resource_sets):
+def _resource_graph(
+    resource_sets: Iterable[frozenset[_AnyResourceManager]],
+) -> dict[frozenset[_AnyResourceManager], set[frozenset[_AnyResourceManager]]]:
     """Convert an iterable of resource_sets into a graph.
 
     Each resource_set in the iterable is treated as a node, and each resource
     in that resource_set is used as an edge to other nodes.
     """
-    nodes = {}
-    edges = {}
+    nodes: dict[
+        frozenset[_AnyResourceManager], set[frozenset[_AnyResourceManager]]
+    ] = {}
+    edges: dict[_AnyResourceManager, list[frozenset[_AnyResourceManager]]] = {}
     for resource_set in resource_sets:
         # put node in nodes
         node = frozenset(resource_set)
@@ -185,15 +221,19 @@ def _resource_graph(resource_sets):
     return nodes
 
 
-def split_by_resources(tests):
+def split_by_resources(
+    tests: Iterable[_TestT],
+) -> dict[frozenset[_AnyResourceManager], list[_TestT]]:
     """Split a list of tests by the resources that the tests use.
 
     :return: a dictionary mapping sets of resources to lists of tests
     using that combination of resources.  The dictionary always
     contains an entry for "no resources".
     """
-    no_resources = frozenset()
-    resource_set_tests = {no_resources: []}
+    no_resources: frozenset[_AnyResourceManager] = frozenset()
+    resource_set_tests: dict[frozenset[_AnyResourceManager], list[_TestT]] = {
+        no_resources: []
+    }
     for test in tests:
         resources = getattr(test, "resources", ())
         all_resources = list(resource.neededResources() for _, resource in resources)
@@ -204,7 +244,9 @@ def split_by_resources(tests):
     return resource_set_tests
 
 
-def _strongly_connected_components(graph, no_resources):
+def _strongly_connected_components(
+    graph: dict[_T, set[_T]], no_resources: _T
+) -> list[set[_T]]:
     """Find the strongly connected components in graph.
 
     This is essentially a nonrecursive flatterning of Tarjan's method. It
@@ -228,69 +270,44 @@ def _strongly_connected_components(graph, no_resources):
     return partitions
 
 
-class _OrderedSet(MutableSet):
-    """This is taken from the OrderedSet recipe link in the Python 2 docs.
+class _OrderedSet(MutableSet[_T]):
+    """A set that preserves insertion order."""
 
-    See:
+    def __init__(self, iterable: Iterable[_T] = ()) -> None:
+        self.map: dict[_T, None] = dict.fromkeys(iterable)
 
-    - https://docs.python.org/2/library/collections.html
-    - https://code.activestate.com/recipes/576694/
-
-    """
-
-    def __init__(self, iterable=None):
-        self.end = end = []
-        end += [None, end, end]  # sentinel node for doubly linked list
-        self.map = {}  # key --> [key, prev, next]
-        if iterable is not None:
-            self |= iterable
-
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.map)
 
-    def __contains__(self, key):
+    def __contains__(self, key: object) -> bool:
         return key in self.map
 
-    def add(self, key):
-        if key not in self.map:
-            end = self.end
-            curr = end[1]
-            curr[2] = end[1] = self.map[key] = [key, curr, end]
+    def add(self, key: _T) -> None:
+        self.map[key] = None
 
-    def discard(self, key):
-        if key in self.map:
-            key, prev, next = self.map.pop(key)
-            prev[2] = next
-            next[1] = prev
+    def discard(self, key: _T) -> None:
+        self.map.pop(key, None)
 
-    def update(self, iterable):
-        self |= iterable
+    def update(self, iterable: Iterable[_T]) -> None:
+        self.map.update(dict.fromkeys(iterable))
 
-    def __iter__(self):
-        end = self.end
-        curr = end[2]
-        while curr is not end:
-            yield curr[0]
-            curr = curr[2]
+    def __iter__(self) -> Iterator[_T]:
+        return iter(self.map)
 
-    def __reversed__(self):
-        end = self.end
-        curr = end[1]
-        while curr is not end:
-            yield curr[0]
-            curr = curr[1]
+    def __reversed__(self) -> Iterator[_T]:
+        return reversed(self.map)
 
 
 class OptimisingTestSuite(unittest.TestSuite):
     """A resource creation optimising TestSuite."""
 
-    known_suite_classes = None
+    known_suite_classes: tuple[type[unittest.TestSuite], ...] = ()
 
-    def adsorbSuite(self, test_case_or_suite):
+    def adsorbSuite(self, test_case_or_suite: _Test) -> None:
         """Deprecated. Use addTest instead."""
         self.addTest(test_case_or_suite)
 
-    def addTest(self, test_case_or_suite):
+    def addTest(self, test_case_or_suite: _Test) -> None:
         """Add `test_case_or_suite`, unwrapping standard TestSuites.
 
         This means that any containing unittest.TestSuites will be removed,
@@ -298,11 +315,10 @@ class OptimisingTestSuite(unittest.TestSuite):
         members. Thus addTest(CustomSuite([a, b])) will result in
         CustomSuite([a]) and CustomSuite([b]) being added to this suite.
         """
-        try:
-            tests = iter(test_case_or_suite)
-        except TypeError:
+        if not isinstance(test_case_or_suite, unittest.TestSuite):
             unittest.TestSuite.addTest(self, test_case_or_suite)
             return
+        tests = iter(test_case_or_suite)
         if test_case_or_suite.__class__ in self.__class__.known_suite_classes:
             for test in tests:
                 self.adsorbSuite(test)
@@ -310,7 +326,11 @@ class OptimisingTestSuite(unittest.TestSuite):
             for test in tests:
                 unittest.TestSuite.addTest(self, test_case_or_suite.__class__([test]))
 
-    def cost_of_switching(self, old_resource_set, new_resource_set):
+    def cost_of_switching(
+        self,
+        old_resource_set: Set[_AnyResourceManager],
+        new_resource_set: Set[_AnyResourceManager],
+    ) -> float:
         """Cost of switching from 'old_resource_set' to 'new_resource_set'.
 
         This is calculated by adding the cost of tearing down unnecessary
@@ -327,7 +347,12 @@ class OptimisingTestSuite(unittest.TestSuite):
             resource.tearDownCost for resource in gone_resources
         )
 
-    def switch(self, old_resource_set, new_resource_set, result):
+    def switch(
+        self,
+        old_resource_set: Iterable[_AnyResourceManager],
+        new_resource_set: Iterable[_AnyResourceManager],
+        result: unittest.TestResult,
+    ) -> None:
         """Switch from 'old_resource_set' to 'new_resource_set'.
 
         Tear down resources in old_resource_set that aren't in
@@ -343,29 +368,32 @@ class OptimisingTestSuite(unittest.TestSuite):
         new_resource_set = _OrderedSet(new_resource_set)
 
         new_resources = new_resource_set - old_resource_set
-        old_resources = old_resource_set - new_resource_set
+        old_resources = _OrderedSet(old_resource_set - new_resource_set)
         for resource in reversed(old_resources):
             resource.finishedWith(resource._currentResource, result)
         for resource in new_resources:
             resource.getResource(result)
 
-    def run(self, result):
+    def run(self, result: _Result, debug: bool = False) -> _Result:
         self.sortTests()
-        current_resources = _OrderedSet()
+        current_resources = _OrderedSet[_AnyResourceManager]()
         for test in self._tests:
             if result.shouldStop:
                 break
             resources = getattr(test, "resources", [])
-            new_resources = _OrderedSet()
+            new_resources = _OrderedSet[_AnyResourceManager]()
             for name, resource in resources:
                 new_resources.update(resource.neededResources())
             self.switch(current_resources, new_resources, result)
             current_resources = new_resources
-            test(result)
+            if debug:
+                test.debug()
+            else:
+                test(result)
         self.switch(current_resources, set(), result)
         return result
 
-    def sortTests(self):
+    def sortTests(self) -> None:
         """Attempt to topographically sort the contained tests.
 
         This function biases to reusing a resource: it assumes that resetting
@@ -389,14 +417,14 @@ class OptimisingTestSuite(unittest.TestSuite):
         # can be reset or reused. Having partitioned we can use connected graph
         # logic on each partition.
         resource_set_graph = _resource_graph(resource_set_tests)
-        no_resources = frozenset()
+        no_resources: frozenset[_AnyResourceManager] = frozenset()
         # A list of resource_set_tests, all fully internally connected.
         partitions = _strongly_connected_components(resource_set_graph, no_resources)
-        result = []
+        result: list[unittest.TestCase] = []
         for partition in partitions:
             # we process these at the end for no particularly good reason (it
             # makes testing slightly easier).
-            if partition == [no_resources]:
+            if partition == {no_resources}:
                 continue
             order = self._makeOrder(partition)
             # Spit this partition out into result
@@ -405,7 +433,7 @@ class OptimisingTestSuite(unittest.TestSuite):
         result.extend(resource_set_tests[no_resources])
         self._tests = result
 
-    def _getGraph(self, resource_sets):
+    def _getGraph(self, resource_sets: Iterable[_Node]) -> _Graph:
         """Build a graph of the resource-using nodes.
 
         This special cases set(['root']) to be a node with no resources and
@@ -415,8 +443,8 @@ class OptimisingTestSuite(unittest.TestSuite):
             between each resource combination. Note that links from N to N are
             not included.
         """
-        no_resources = frozenset()
-        graph = {}
+        no_resources: frozenset[_AnyResourceManager] = frozenset()
+        graph: _Graph = {}
         root = set(["root"])
         # bottom = set(['bottom'])
         for from_set in resource_sets:
@@ -426,7 +454,7 @@ class OptimisingTestSuite(unittest.TestSuite):
             # elif from_set == bottom:
             #    continue # no links from bottom
             else:
-                from_resources = from_set
+                from_resources = _resource_node(from_set)
             for to_set in resource_sets:
                 if from_set is to_set:
                     continue  # no self-edges
@@ -438,13 +466,15 @@ class OptimisingTestSuite(unittest.TestSuite):
                 if to_set == root:
                     continue  # no links to root
                 else:
-                    to_resources = to_set
+                    to_resources = _resource_node(to_set)
                 graph[from_set][to_set] = self.cost_of_switching(
                     from_resources, to_resources
                 )
         return graph
 
-    def _makeOrder(self, partition):
+    def _makeOrder(
+        self, partition: set[frozenset[_AnyResourceManager]]
+    ) -> list[frozenset[_AnyResourceManager]]:
         """Return a order for the resource sets in partition."""
         # This problem is NP-C - find the lowest cost hamiltonian path. It
         # also meets the triangle inequality, so we can use an approximation.
@@ -453,13 +483,14 @@ class OptimisingTestSuite(unittest.TestSuite):
         #   http://en.wikipedia.org/wiki/Travelling_salesman_problem#Metric_TSP
 
         # We need a root
-        root = frozenset(["root"])
-        partition.add(root)
+        root: _Node = frozenset(["root"])
+        nodes: set[_Node] = {frozenset(p) for p in partition}
+        nodes.add(root)
         # and an end
         # partition.add(frozenset(['bottom']))
         # get rid of 'noresources'
-        partition.discard(frozenset())
-        digraph = self._getGraph(partition)
+        nodes.discard(frozenset())
+        digraph = self._getGraph(nodes)
         # build a prime map
         primes = {}
         prime = frozenset(["prime"])
@@ -498,6 +529,7 @@ class OptimisingTestSuite(unittest.TestSuite):
                 # none of the outgoing links have an incoming, so follow an
                 # arbitrary one (the last examined outgoing)
                 # print node, '->', outgoing
+                assert outgoing is not None
                 del mst[node][outgoing]
                 node = outgoing
                 cycle.append(node)
@@ -511,7 +543,7 @@ class OptimisingTestSuite(unittest.TestSuite):
                 order.append(node)
             visited.add(node)
         assert order[0] == root
-        return order[1:]
+        return [_resource_node(node) for node in order[1:]]
 
 
 OptimisingTestSuite.known_suite_classes = (unittest.TestSuite, OptimisingTestSuite)
@@ -523,7 +555,7 @@ class TestLoader(unittest.TestLoader):
     suiteClass = OptimisingTestSuite
 
 
-class TestResourceManager:
+class TestResourceManager(Generic[_ResourceT]):
     """A manager for resources that can be shared across tests.
 
     ResourceManagers can report activity to a TestResult. The methods
@@ -550,23 +582,27 @@ class TestResourceManager:
          normally takes to tear down the resource.
     """
 
-    setUpCost = 1
-    tearDownCost = 1
+    setUpCost: float = 1
+    tearDownCost: float = 1
+    resources: list[tuple[str, _AnyResourceManager]] = []
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Create a TestResourceManager object."""
         self._dirty = False
         self._uses = 0
-        self._currentResource = None
-        self.resources = list(getattr(self.__class__, "resources", []))
+        # A box distinguishes an absent resource from a resource whose value is None.
+        self._resource: tuple[_ResourceT] | None = None
+        self.resources = list(self.resources)
 
-    def _call_result_method_if_exists(self, result, methodname, *args):
+    def _call_result_method_if_exists(
+        self, result: object | None, methodname: str, *args: object
+    ) -> None:
         """Call a method on a TestResult that may exist."""
         method = getattr(result, methodname, None)
         if callable(method):
             method(*args)
 
-    def _clean_all(self, resource, result):
+    def _clean_all(self, resource: _ResourceT, result: object | None) -> None:
         """Clean the dependencies from resource, and then resource itself."""
         self._call_result_method_if_exists(result, "startCleanResource", self)
         self.clean(resource)
@@ -574,10 +610,10 @@ class TestResourceManager:
             manager.finishedWith(getattr(resource, name))
         self._call_result_method_if_exists(result, "stopCleanResource", self)
 
-    def clean(self, resource):
+    def clean(self, resource: _ResourceT) -> None:
         """Override this to class method to hook into resource removal."""
 
-    def dirtied(self, resource):
+    def dirtied(self, resource: _ResourceT) -> None:
         """Mark the resource as having been 'dirtied'.
 
         A resource is dirty when it is no longer suitable for use by other
@@ -587,7 +623,7 @@ class TestResourceManager:
         """
         self._dirty = True
 
-    def finishedWith(self, resource, result=None):
+    def finishedWith(self, resource: _ResourceT, result: object | None = None) -> None:
         """Indicate that 'resource' has one less user.
 
         If there are no more registered users of 'resource' then we trigger
@@ -601,9 +637,10 @@ class TestResourceManager:
         self._uses -= 1
         if self._uses == 0:
             self._clean_all(resource, result)
-            self._setResource(None)
+            self._resource = None
+            self._dirty = False
 
-    def getResource(self, result=None):
+    def getResource(self, result: object | None = None) -> _ResourceT:
         """Get the resource for this class and record that it's being used.
 
         The resource is constructed using the `make` hook.
@@ -615,11 +652,11 @@ class TestResourceManager:
         if self._uses == 0:
             self._setResource(self._make_all(result))
         elif self.isDirty():
-            self._setResource(self.reset(self._currentResource, result))
+            self._setResource(self.reset(self._getCurrentResource(), result))
         self._uses += 1
-        return self._currentResource
+        return self._getCurrentResource()
 
-    def isDirty(self):
+    def isDirty(self) -> bool:
         """Return True if this managers cached resource is dirty.
 
         Calling when the resource is not currently held has undefined
@@ -636,20 +673,21 @@ class TestResourceManager:
                     return True
             finally:
                 mgr.finishedWith(res)
+        return False
 
-    def _make_all(self, result):
+    def _make_all(self, result: object | None) -> _ResourceT:
         """Make the dependencies of this resource and this resource."""
         self._call_result_method_if_exists(result, "startMakeResource", self)
         dependency_resources = {}
         for name, resource in self.resources:
             dependency_resources[name] = resource.getResource()
-        resource = self.make(dependency_resources)
+        made_resource = self.make(dependency_resources)
         for name, value in dependency_resources.items():
-            setattr(resource, name, value)
+            setattr(made_resource, name, value)
         self._call_result_method_if_exists(result, "stopMakeResource", self)
-        return resource
+        return made_resource
 
-    def make(self, dependency_resources):
+    def make(self, dependency_resources: dict[str, object]) -> _ResourceT:
         """Override this to construct resources.
 
         :param dependency_resources: A dict mapping name -> resource instance
@@ -658,7 +696,7 @@ class TestResourceManager:
         """
         raise NotImplementedError("Override make to construct resources.")
 
-    def neededResources(self):
+    def neededResources(self) -> list[_AnyResourceManager]:
         """Return the resources needed for this resource, including self.
 
         :return: A list of needed resources, in topological deepest-first
@@ -666,7 +704,9 @@ class TestResourceManager:
         """
         return neededResources([self])
 
-    def reset(self, old_resource, result=None):
+    def reset(
+        self, old_resource: _ResourceT, result: object | None = None
+    ) -> _ResourceT:
         """Return a clean version of old_resource.
 
         By default, the resource will be cleaned then remade if it had
@@ -717,7 +757,7 @@ class TestResourceManager:
         self._call_result_method_if_exists(result, "stopResetResource", self)
         return resource
 
-    def id(self):
+    def id(self) -> str:
         """Return a text identifier for this test resource.
 
         This API is the equivalent of TestCase.id(): it provides and identifier
@@ -729,7 +769,9 @@ class TestResourceManager:
         """
         return unittest.util.strclass(self.__class__)
 
-    def _reset(self, resource, dependency_resources):
+    def _reset(
+        self, resource: _ResourceT, dependency_resources: dict[str, object]
+    ) -> _ResourceT:
         """Override this to reset resources other than via clean+make.
 
         This method should reset the self._dirty flag (assuming the manager can
@@ -743,16 +785,25 @@ class TestResourceManager:
         self.clean(resource)
         return self.make(dependency_resources)
 
-    def _setResource(self, new_resource):
-        """Set the current resource to a new value."""
-        self._currentResource = new_resource
+    @property
+    def _currentResource(self) -> _ResourceT | None:
+        return self._resource[0] if self._resource is not None else None
+
+    def _getCurrentResource(self) -> _ResourceT:
+        if self._resource is None:
+            raise RuntimeError("No resource is currently held")
+        return self._resource[0]
+
+    def _setResource(self, new_resource: _ResourceT) -> None:
+        """Set the current resource, including a resource whose value is None."""
+        self._resource = (new_resource,)
         self._dirty = False
 
 
 TestResource = TestResourceManager
 
 
-class GenericResource(TestResourceManager):
+class GenericResource(TestResourceManager[_ResourceT]):
     """A TestResourceManager that decorates an external helper of some kind.
 
     GenericResource can be used to adapt an external resource so that
@@ -769,11 +820,11 @@ class GenericResource(TestResourceManager):
 
     def __init__(
         self,
-        resource_factory,
-        setup_method_name="setUp",
-        teardown_method_name="tearDown",
-        id_attribute_name="__name__",
-    ):
+        resource_factory: Callable[..., _ResourceT],
+        setup_method_name: str = "setUp",
+        teardown_method_name: str = "tearDown",
+        id_attribute_name: str = "__name__",
+    ) -> None:
         """Create a GenericResource
 
         :param resource_factory: A factory to create a new resource.
@@ -791,18 +842,18 @@ class GenericResource(TestResourceManager):
         self.teardown_method_name = teardown_method_name
         self.id_attribute_name = id_attribute_name
 
-    def clean(self, resource):
+    def clean(self, resource: _ResourceT) -> None:
         getattr(resource, self.teardown_method_name)()
 
-    def make(self, dependency_resources):
+    def make(self, dependency_resources: dict[str, object]) -> _ResourceT:
         result = self.resource_factory(**dependency_resources)
         getattr(result, self.setup_method_name)()
         return result
 
-    def isDirty(self):
+    def isDirty(self) -> bool:
         return True
 
-    def id(self):
+    def id(self) -> str:
         """Return an identifier that embeds the resource factory ID.
 
         :see: The `id_attribute_name` parameter.
@@ -812,7 +863,7 @@ class GenericResource(TestResourceManager):
         )
 
 
-class FixtureResource(TestResourceManager):
+class FixtureResource(TestResourceManager[_FixtureT]):
     """A TestResourceManager that decorates a ``fixtures.Fixture``.
 
     The fixture has its setUp and cleanUp called as expected, and
@@ -833,7 +884,7 @@ class FixtureResource(TestResourceManager):
     :ivar fixture: The wrapped fixture.
     """
 
-    def __init__(self, fixture):
+    def __init__(self, fixture: _FixtureT) -> None:
         """Create a FixtureResource
 
         :param fixture: The fixture to wrap.
@@ -841,25 +892,27 @@ class FixtureResource(TestResourceManager):
         super().__init__()
         self.fixture = fixture
 
-    def clean(self, resource):
+    def clean(self, resource: _FixtureT) -> None:
         resource.cleanUp()
 
-    def make(self, dependency_resources):
+    def make(self, dependency_resources: dict[str, object]) -> _FixtureT:
         self.fixture.setUp()
         return self.fixture
 
-    def id(self):
+    def id(self) -> str:
         """Return an identifier that embeds information about the fixture.
 
         The default is to call str(fixture) to get such information.
         """
         return f"{super().id()}[{self.fixture!s}]"
 
-    def _reset(self, resource, dependency_resources):
+    def _reset(
+        self, resource: _FixtureT, dependency_resources: dict[str, object]
+    ) -> _FixtureT:
         self.fixture.reset()
         return self.fixture
 
-    def isDirty(self):
+    def isDirty(self) -> bool:
         return True
 
     _dirty = property(lambda _: True, lambda _, _1: None)
@@ -880,24 +933,24 @@ class ResourcedTestCase(unittest.TestCase):
         attribute that the resource should be stored on.
     """
 
-    resources = []
+    resources: list[tuple[str, _AnyResourceManager]] = []
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self.setUpResources()
 
-    def setUpResources(self):
+    def setUpResources(self) -> None:
         setUpResources(self, self.resources, _get_result())
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.tearDownResources()
         super().tearDown()
 
-    def tearDownResources(self):
+    def tearDownResources(self) -> None:
         tearDownResources(self, self.resources, _get_result())
 
 
-def setUpResources(test, resources, result):
+def setUpResources(test: object, resources: _Resources, result: object | None) -> None:
     """Set up resources for test.
 
     :param test: The test to setup resources for.
@@ -908,7 +961,9 @@ def setUpResources(test, resources, result):
         setattr(test, resource[0], resource[1].getResource(result))
 
 
-def tearDownResources(test, resources, result):
+def tearDownResources(
+    test: object, resources: _Resources, result: object | None
+) -> None:
     """Tear down resources for test.
 
     :param test: The test to tear down resources from.
@@ -920,7 +975,9 @@ def tearDownResources(test, resources, result):
         delattr(test, resource[0])
 
 
-def neededResources(resources):
+def neededResources(
+    resources: Iterable[_AnyResourceManager],
+) -> list[_AnyResourceManager]:
     """
     Return the resources needed for the given resources, including themselves.
 
@@ -942,7 +999,7 @@ def neededResources(resources):
     return result
 
 
-def _get_result():
+def _get_result() -> object | None:
     """Find a TestResult in the stack.
 
     unittest hides the result. This forces us to look up the stack.
@@ -957,6 +1014,7 @@ def _get_result():
         if frame[3] in ("run", "__call__"):
             # Not all frames called 'run' will be unittest. It could be a
             # reactor in trial, for instance.
-            result = frame[0].f_locals.get("result")
-            if result is not None and getattr(result, "startTest", None) is not None:
+            result: object = frame[0].f_locals.get("result")
+            if result is not None and callable(getattr(result, "startTest", None)):
                 return result
+    return None

@@ -64,6 +64,18 @@ class MakeCounter(testresources.TestResource):
 
 
 class TestOptimisingTestSuite(testtools.TestCase):
+    def test_resource_node_rejects_markers(self):
+        self.assertRaises(TypeError, testresources._resource_node, frozenset(["prime"]))
+
+    def test_ordered_set_preserves_order_after_updates(self):
+        ordered = testresources._OrderedSet([3, 1, 3, 2])
+        ordered.discard(1)
+        ordered.update([2, 1, 4])
+
+        self.assertEqual([3, 2, 1, 4], list(ordered))
+        self.assertEqual([4, 1, 2, 3], list(reversed(ordered)))
+        self.assertEqual([3, 1, 4], list(ordered - {2}))
+
     def makeTestCase(self, test_running_hook=None):
         """Make a normal TestCase."""
 
@@ -202,6 +214,35 @@ class TestOptimisingTestSuite(testtools.TestCase):
         self.optimising_suite.run(result)
         self.assertEqual(result.testsRun, 1)
         self.assertEqual(result.wasSuccessful(), True)
+
+    def testDebugRunReusesResources(self):
+        resource = MakeCounter()
+        calls = []
+        for _ in range(2):
+            self.optimising_suite.addTest(
+                self.makeResourcedTestCase(
+                    resource, lambda test: calls.append(test._default)
+                )
+            )
+        result = unittest.TestResult()
+
+        self.assertIs(result, self.optimising_suite.run(result, debug=True))
+
+        self.assertEqual(["boo 1", "boo 1"], calls)
+        self.assertEqual(0, result.testsRun)
+        self.assertEqual(1, resource.makes)
+        self.assertEqual(1, resource.cleans)
+        self.assertEqual(0, resource._uses)
+
+    def testDebugRunPropagatesExceptions(self):
+        def fail(test):
+            raise RuntimeError("test failure")
+
+        self.optimising_suite.addTest(self.makeTestCase(fail))
+        result = unittest.TestResult()
+
+        self.assertRaises(RuntimeError, self.optimising_suite.run, result, debug=True)
+        self.assertEqual([], result.errors)
 
     def testSortTestsCalled(self):
         # OptimisingTestSuite.run() calls sortTests on the suite.

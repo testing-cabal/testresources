@@ -10,6 +10,22 @@ CHANGES
 
 * Add support for Python 3.15, drop support for Python 3.10 (stephenfin)
 
+* ``OptimizingTestSuite.run()`` now accepts the ``debug`` flag accepted by its
+  parent. When provided, this run the tests associated with this suite without
+  collecting the result. This allows exceptions raised by the test to be
+  propagated to the caller and can be used to support running tests under a
+  debugger. (stephenfin)
+
+* ``OptimizingTestSuite.add_test`` now requires any test suites provided to
+  subclass ``unittest.TestSuite`` (stephenfin)
+
+IMPROVEMENTS
+~~~~~~~~~~~~
+
+* Add type annotations. ``TestResourceManager`` is now a generic, allowing
+  users to indicate the type of resources their tests are operating on.
+  (stephenfin)
+
 2.1.2
 -----
 

@@ -16,6 +16,8 @@
 
 from unittest import TestResult
 
+from testresources import _AnyResourceManager
+
 
 class ResultWithoutResourceExtensions:
     """A test fake which does not have resource extensions."""
@@ -24,24 +26,24 @@ class ResultWithoutResourceExtensions:
 class ResultWithResourceExtensions(TestResult):
     """A test fake which has resource extensions."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         TestResult.__init__(self)
-        self._calls = []
+        self._calls: list[tuple[str, str, _AnyResourceManager]] = []
 
-    def startCleanResource(self, resource):
+    def startCleanResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("clean", "start", resource))
 
-    def stopCleanResource(self, resource):
+    def stopCleanResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("clean", "stop", resource))
 
-    def startMakeResource(self, resource):
+    def startMakeResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("make", "start", resource))
 
-    def stopMakeResource(self, resource):
+    def stopMakeResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("make", "stop", resource))
 
-    def startResetResource(self, resource):
+    def startResetResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("reset", "start", resource))
 
-    def stopResetResource(self, resource):
+    def stopResetResource(self, resource: _AnyResourceManager) -> None:
         self._calls.append(("reset", "stop", resource))

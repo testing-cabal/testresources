@@ -68,8 +68,22 @@ jobs:
         run: |
           python -W once -m testtools.run tests.test_suite
 
+  typing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Check typing
+        run: |
+          python -m pip install tox
+          tox -e mypy
+
   success:
-    needs: ["lint", "test"]
+    needs: ["lint", "test", "typing"]
     runs-on: ubuntu-latest
     name: test successful
     steps:
