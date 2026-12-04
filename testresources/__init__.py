@@ -349,7 +349,7 @@ class OptimisingTestSuite(unittest.TestSuite):
         for resource in new_resources:
             resource.getResource(result)
 
-    def run(self, result):
+    def run(self, result, debug=False):
         self.sortTests()
         current_resources = _OrderedSet()
         for test in self._tests:
@@ -361,7 +361,10 @@ class OptimisingTestSuite(unittest.TestSuite):
                 new_resources.update(resource.neededResources())
             self.switch(current_resources, new_resources, result)
             current_resources = new_resources
-            test(result)
+            if debug:
+                test.debug()
+            else:
+                test(result)
         self.switch(current_resources, set(), result)
         return result
 

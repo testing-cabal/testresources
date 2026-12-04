@@ -10,6 +10,12 @@ CHANGES
 
 * Add support for Python 3.15, drop support for Python 3.10 (stephenfin)
 
+* ``OptimizingTestSuite.run()`` now accepts the ``debug`` flag accepted by its
+  parent. When provided, this run the tests associated with this suite without
+  collecting the result. This allows exceptions raised by the test to be
+  propagated to the caller and can be used to support running tests under a
+  debugger. (stephenfin)
+
 2.1.2
 -----
 
