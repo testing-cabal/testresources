@@ -16,6 +16,9 @@ CHANGES
   propagated to the caller and can be used to support running tests under a
   debugger. (stephenfin)
 
+* ``OptimizingTestSuite.add_test`` now requires any test suites provided to
+  subclass ``unittest.TestSuite`` (stephenfin)
+
 2.1.2
 -----
 
