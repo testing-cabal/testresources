@@ -298,11 +298,10 @@ class OptimisingTestSuite(unittest.TestSuite):
         members. Thus addTest(CustomSuite([a, b])) will result in
         CustomSuite([a]) and CustomSuite([b]) being added to this suite.
         """
-        try:
-            tests = iter(test_case_or_suite)
-        except TypeError:
+        if not isinstance(test_case_or_suite, unittest.TestSuite):
             unittest.TestSuite.addTest(self, test_case_or_suite)
             return
+        tests = iter(test_case_or_suite)
         if test_case_or_suite.__class__ in self.__class__.known_suite_classes:
             for test in tests:
                 self.adsorbSuite(test)
